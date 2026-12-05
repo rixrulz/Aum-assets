@@ -1,0 +1,28 @@
+# Mirrors GeneralUser GS (S. Christian Collins, GeneralUser GS License v2.0:
+# free for software, private or commercial; asks that apps host their own copy).
+name: soundfont
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/soundfont.yml]
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: soundfont-gugs-2.0.3
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch GeneralUser GS 2.0.3
+        run: |
+          git clone -q --depth 1 https://github.com/mrbumpy409/GeneralUser-GS.git gugs
+          sha256sum gugs/GeneralUser-GS.sf2 | tee GeneralUser-GS.sf2.sha256
+          cp gugs/documentation/LICENSE.txt GeneralUser-GS-LICENSE.txt
+      - name: Publish
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "GeneralUser GS 2.0.3 (SoundFont)" \
+              --notes "GeneralUser GS by S. Christian Collins, GeneralUser GS License v2.0 (see the licence file). https://www.schristiancollins.com" --latest=false
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber \
+            gugs/GeneralUser-GS.sf2 GeneralUser-GS.sf2.sha256 GeneralUser-GS-LICENSE.txt

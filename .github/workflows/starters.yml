@@ -1,0 +1,73 @@
+# Builds the starter pack: picks free-licensed songs per genre, trims them to
+# 3 minutes, splits each into six layers with Aum's stem-server image, and
+# publishes everything with credits as a release. Run by hand.
+name: starters
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        default: starters-v1
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        genre: [house, hiphop, pop, world]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick and download (licences checked)
+        run: python3 tools/pick.py ${{ matrix.genre }} work/${{ matrix.genre }}
+      - name: Trim to 3 minutes (fade out), 44.1 kHz stereo
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null
+          for d in work/${{ matrix.genre }}/*/; do
+            [ -f "$d/src.mp3" ] || continue
+            ffmpeg -nostdin -v error -y -i "$d/src.mp3" -t 180 -af "afade=t=out:st=176:d=4" -ar 44100 -ac 2 "$d/clip.wav" || echo "trim failed: $d"
+          done
+      - name: Split into layers (Demucs htdemucs_6s, Aum's server image)
+        run: |
+          docker run --rm -v "$PWD/tools:/tools" -v "$PWD/work:/work" ghcr.io/rixrulz/aum-stems:main \
+            python /tools/split_all.py /work/${{ matrix.genre }}
+          sudo chown -R "$USER" work
+      - name: Encode (AAC)
+        run: |
+          for d in work/${{ matrix.genre }}/*/; do
+            [ -d "$d/stems" ] || continue
+            ffmpeg -nostdin -v error -y -i "$d/clip.wav" -c:a aac -b:a 192k "$d/full.m4a"
+            for f in "$d"/stems/*.flac; do ffmpeg -nostdin -v error -y -i "$f" -c:a aac -b:a 160k "${f%.flac}.m4a"; done
+            rm -f "$d"/stems/*.flac "$d/clip.wav" "$d/src.mp3"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starters-${{ matrix.genre }}
+          path: work/${{ matrix.genre }}
+          retention-days: 3
+
+  publish:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: work
+      - name: Package
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null
+          for d in work/starters-*; do mv "$d" "work/${d#work/starters-}"; done
+          python3 tools/package.py work out
+          ls -la out | head -80
+      - name: Publish
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Aum starter songs ($TAG)" \
+            --notes "Free-licensed starter songs, split into instrument layers. Credits and licences: CREDITS.md. NC songs are for non-commercial use only." --latest=false
+          gh release upload "$TAG" --clobber out/*
