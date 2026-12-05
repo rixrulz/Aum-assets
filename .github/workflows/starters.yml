@@ -17,7 +17,14 @@ jobs:
       matrix:
         genre: [house, hiphop, pop, world]
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out (SHA-256 repo; actions/checkout can't fetch it)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       - name: Pick and download (licences checked)
         run: python3 tools/pick.py ${{ matrix.genre }} work/${{ matrix.genre }}
       - name: Trim to 3 minutes (fade out), 44.1 kHz stereo
@@ -56,7 +63,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out (SHA-256 repo; actions/checkout can't fetch it)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       - uses: actions/download-artifact@v4
         with:
           path: work
