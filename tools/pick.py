@@ -10,6 +10,7 @@ Writes OUTDIR/picks.json and OUTDIR/<id>/src.<ext>. Standard library only.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import sys
@@ -17,6 +18,9 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+# ccMixter sends a very long response header line; raise http.client's 64 KB cap.
+http.client._MAXLINE = 4 * 1024 * 1024  # type: ignore[attr-defined]
 
 UA = {"User-Agent": "aum-assets starter builder (github.com/rixrulz/aum-assets)"}
 
@@ -67,24 +71,36 @@ def licence(url: str) -> tuple[str, bool] | None:
     return None
 
 
-def seconds(length: str) -> int:
+def seconds(length) -> int:
+    """'5:07', '0:05:07', '307' or 307 -> seconds; 0 if unknown."""
     try:
-        m, s = length.split(":")[:2]
-        return int(m) * 60 + int(s)
+        if isinstance(length, (int, float)):
+            return int(length)
+        parts = [int(float(x)) for x in str(length).strip().split(":") if x != ""]
+        total = 0
+        for x in parts:
+            total = total * 60 + x
+        return total
     except Exception:  # noqa: BLE001
         return 0
 
 
 def incompetech(genre: str, n: int) -> list[dict]:
     pieces = json.loads(get("https://incompetech.com/music/royalty-free/pieces.json"))
+    if isinstance(pieces, dict):
+        pieces = next((v for v in pieces.values() if isinstance(v, list)), list(pieces.values()))
+    print(f"  incompetech catalogue: {len(pieces)} pieces; sample: {json.dumps(pieces[0], ensure_ascii=False)[:400]}")
     words = KEYWORDS[genre]
     scored = []
     for p in pieces:
         text = " ".join(str(p.get(k, "")) for k in ("title", "feel", "instruments", "description")).lower()
         hits = sum(1 for w in words if w in text)
         secs = seconds(str(p.get("length", "")))
-        bpm = int(p.get("bpm") or 0)
-        if hits == 0 or not (75 <= secs <= 420) or not p.get("filename"):
+        try:
+            bpm = int(float(p.get("bpm") or 0))
+        except ValueError:
+            bpm = 0
+        if hits == 0 or not (secs == 0 or 75 <= secs <= 420) or not p.get("filename"):
             continue
         score = hits * 10 + (5 if 80 <= bpm <= 140 else 0) + (3 if "drums" in text else 0)
         scored.append((score, p))

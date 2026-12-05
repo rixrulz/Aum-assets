@@ -36,6 +36,7 @@ jobs:
           done
       - name: Split into layers (Demucs htdemucs_6s, Aum's server image)
         run: |
+          chmod -R a+rwX work   # the image runs as its own user
           docker run --rm -v "$PWD/tools:/tools" -v "$PWD/work:/work" ghcr.io/rixrulz/aum-stems:main \
             python /tools/split_all.py /work/${{ matrix.genre }}
           sudo chown -R "$USER" work
